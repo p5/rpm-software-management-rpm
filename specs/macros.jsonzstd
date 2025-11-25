@@ -1,0 +1,2 @@
+# Use jsonzstd as the default rpmdb backend
+%_db_backend jsonzstd
