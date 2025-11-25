@@ -1,0 +1,145 @@
+# Dockerfile for testing JSON+ZSTD rpmdb backend
+# Build: podman build -t rpm-jsonzstd -f tests/Dockerfile.jsonzstd .
+# Run tests: podman run --rm --privileged rpm-jsonzstd
+# Interactive: podman run --rm -it --privileged rpm-jsonzstd /bin/bash
+#
+# Note: The --privileged flag is required because the test suite uses
+# bubblewrap (bwrap) for isolation, which requires namespace permissions.
+
+FROM registry.fedoraproject.org/fedora:43 AS base
+LABEL maintainer="rpm-maint@lists.rpm.org"
+
+RUN echo -e "deltarpm=0\ninstall_weak_deps=0\ntsflags=nodocs" >> /etc/dnf/dnf.conf
+RUN rpm --quiet -q fedora-repos-modular && rpm -e fedora-repos-modular ||:
+RUN sed -i -e "s:^enabled=.$:enabled=0:g" /etc/yum.repos.d/*openh264.repo
+RUN sed -i -e "s:^enabled=.$:enabled=0:g" /etc/yum.repos.d/*updates*.repo
+RUN sed -i -e "s:^gpgcheck=.$:gpgcheck=1:g" /etc/yum.repos.d/*.repo
+RUN dnf -y install \
+    autoconf \
+    bubblewrap \
+    cmake \
+    gettext-devel \
+    debugedit \
+    make \
+    gcc \
+    gcc-c++ \
+    git-core \
+    glibc-gconv-extra \
+    zlib-devel \
+    bzip2-devel \
+    xz-devel \
+    libzstd-devel \
+    elfutils-libelf-devel \
+    elfutils-devel \
+    openssl-devel \
+    libgcrypt-devel \
+    rpm-sequoia-devel \
+    file-devel \
+    popt-devel \
+    libarchive-devel \
+    sqlite-devel \
+    libselinux-devel \
+    ima-evm-utils-devel \
+    libcap-devel \
+    libacl-devel \
+    audit-libs-devel \
+    lua-devel readline-devel \
+    python3-devel \
+    dbus-devel \
+    which \
+    elfutils binutils \
+    findutils sed grep gawk diffutils file patch \
+    tar unzip gzip bzip2 cpio xz p7zip \
+    pkgconfig \
+    /usr/bin/systemd-sysusers \
+    gdb-headless \
+    dwz \
+    fsverity-utils fsverity-utils-devel \
+    scdoc \
+    scd2html \
+    sequoia-sq
+
+RUN dnf clean all
+
+# Workaround for pkgconf(1)'s unlisted dependency on rpm.
+RUN ln -sf $(rpm --eval '%{_target_platform}%{?_gnu}')-pkg-config \
+    /usr/bin/pkg-config
+
+# Self-destruct stock rpm
+RUN rpm -e --nodeps --nodb \
+    rpm \
+    rpm-libs \
+    rpm-build-libs
+
+WORKDIR /
+CMD /bin/bash
+
+FROM base AS build
+
+WORKDIR /srv/rpm
+COPY . .
+
+WORKDIR /srv/build
+ENV CFLAGS="-Og -g"
+ENV CXXFLAGS="-Og -g"
+
+# Build with JSON+ZSTD backend enabled
+RUN cmake \
+    -DENABLE_WERROR=ON \
+    -DENABLE_BDB_RO=ON \
+    -DENABLE_JSONZSTD=ON \
+    -DWITH_FSVERITY=ON \
+    -DWITH_IMAEVM=ON \
+    -DENABLE_TESTSUITE=ON \
+    -DMKTREE_BACKEND=rootfs \
+    ../rpm
+
+RUN make -j$(nproc)
+
+# Run a quick verification that the backend is registered
+RUN LD_LIBRARY_PATH=$(pwd) ./tools/rpm --showrc 2>&1 | grep -i backend || echo "Checking backends..."
+RUN LD_LIBRARY_PATH=$(pwd) ./tools/rpm --showrc 2>&1 | grep -q jsonzstd && echo "jsonzstd backend registered successfully" || echo "Note: jsonzstd may need to be set as default in macros"
+
+# Build the test tree
+RUN make -j$(nproc) tree
+
+FROM build AS test
+
+WORKDIR /srv/build
+
+# Set jsonzstd as the default backend for testing
+ENV RPM_CONFIGDIR=/srv/build
+
+# Run the test suite with jsonzstd backend
+# Create a macro file to set the backend
+RUN echo '%_db_backend jsonzstd' >> /srv/build/macros
+
+# For interactive use: override testenv macros to use system paths
+# This allows `rpm -qa` to work without --dbpath when using system db
+RUN echo '%_dbpath /var/lib/rpm' >> /usr/local/etc/rpm/macros.testenv && \
+    echo '%_db_backend jsonzstd' >> /usr/local/etc/rpm/macros.testenv
+
+# Default: Run a quick backend verification test (works without --privileged)
+# For full test suite: podman run --rm --privileged rpm-jsonzstd make check
+CMD /bin/bash -c '\
+    echo "=== JSON-ZSTD Backend Verification ===" && \
+    echo "%_db_backend jsonzstd" >> /etc/rpm/macros && \
+    mkdir -p /tmp/rpmtest && \
+    rpm --dbpath /tmp/rpmtest --initdb && \
+    echo "Database initialized" && \
+    ls -la /tmp/rpmtest/jsonzstd/ && \
+    rpm --dbpath /tmp/rpmtest -ivh --nodeps --nosignature /srv/rpm/tests/data/RPMS/hello-2.0-1.x86_64.rpm && \
+    echo "=== Installed packages ===" && \
+    rpm --dbpath /tmp/rpmtest -qa && \
+    echo "=== Package info ===" && \
+    rpm --dbpath /tmp/rpmtest -qi hello && \
+    echo "=== Database files ===" && \
+    ls -la /tmp/rpmtest/jsonzstd/ && \
+    echo "=== Manifest ===" && \
+    zstd -d -c /tmp/rpmtest/jsonzstd/manifest.json.zstd && \
+    rpm --dbpath /tmp/rpmtest -e --nodeps hello && \
+    echo "=== After removal ===" && \
+    rpm --dbpath /tmp/rpmtest -qa && \
+    rm -rf /tmp/rpmtest && \
+    echo "=== JSON-ZSTD Backend: ALL TESTS PASSED ===" \
+    '

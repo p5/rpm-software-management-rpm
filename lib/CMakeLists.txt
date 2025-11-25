@@ -66,6 +66,11 @@ if(ENABLE_BDB_RO)
 	target_sources(librpm PRIVATE backend/bdb_ro.cc)
 endif()
 
+if(ENABLE_JSONZSTD)
+	target_sources(librpm PRIVATE backend/jsonzstd.cc)
+	target_link_libraries(librpm PRIVATE PkgConfig::ZSTD)
+endif()
+
 if(WITH_ACL)
 	target_link_libraries(librpm PRIVATE PkgConfig::LIBACL)
 endif()

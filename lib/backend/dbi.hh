@@ -268,6 +268,11 @@ RPM_GNUC_INTERNAL
 extern struct rpmdbOps_s sqlite_dbops;
 #endif
 
+#if defined(ENABLE_JSONZSTD)
+RPM_GNUC_INTERNAL
+extern struct rpmdbOps_s jsonzstd_dbops;
+#endif
+
 RPM_GNUC_INTERNAL
 extern struct rpmdbOps_s dummydb_dbops;
 

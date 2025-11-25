@@ -110,6 +110,7 @@
 #cmakedefine WITH_ACL @WITH_ACL@
 #cmakedefine WITH_AUDIT @WITH_AUDIT@
 #cmakedefine ENABLE_BDB_RO @ENABLE_BDB_RO@
+#cmakedefine ENABLE_JSONZSTD @ENABLE_JSONZSTD@
 #cmakedefine WITH_CAP @WITH_CAP@
 #cmakedefine WITH_FSVERITY @WITH_FSVERITY@
 #cmakedefine WITH_IMAEVM @WITH_IMAEVM@

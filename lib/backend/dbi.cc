@@ -24,6 +24,9 @@ const struct rpmdbOps_s *backends[] = {
 #if defined(ENABLE_BDB_RO)
     &bdbro_dbops,
 #endif
+#if defined(ENABLE_JSONZSTD)
+    &jsonzstd_dbops,
+#endif
     &dummydb_dbops,
     NULL
 };
@@ -234,4 +237,3 @@ const void * idxdbKey(dbiIndex dbi, dbiCursor dbc, unsigned int *keylen)
 {
     return dbi->dbi_rpmdb->db_ops->idxdbKey(dbi, dbc, keylen);
 }
-
